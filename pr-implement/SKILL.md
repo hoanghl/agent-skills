@@ -8,7 +8,20 @@ description: Implement a feature step from existing analysis, milestone, or prio
 Three phases in order. No code in phase 1 or 2, and no skipping the restatement
 to save time.
 
-## Phase 1 — analyze the existing artifacts
+## Model and effort
+
+These model constraints apply **only when using the Claude model family**.
+
+- Phases 1–2 (analyze, plan, restate) run on **Opus** with **`xhigh`** reasoning effort.
+- Phase 3 (implement) runs on **Sonnet** with **`high`** reasoning effort.
+- If the session is not on the required model and effort, ask the user to switch
+  (`/model opus` + `/effort xhigh` in phases 1–2, `/model sonnet` + `/effort high`
+  in phase 3) and wait for them to confirm before continuing.
+
+For any other model family (e.g. DeepSeek, ChatGPT/GPT), omit these model and
+effort constraints and continue directly with the phases.
+
+## Phase 1 — analyze the existing artifacts (Claude: Opus, `xhigh`)
 
 Inputs come from the user: the analysis of the general problem, the
 milestones/implementation plan, and optionally the related previous PRs.
@@ -27,7 +40,7 @@ and CI gates the implementation must honor; skip any that do not exist.
 Record: the problem and its early signals, the milestone list, where this step
 sits, the repo areas it lands in, and the tests that exist or are planned.
 
-## Phase 2 — state the understanding
+## Phase 2 — state the understanding (Claude: Opus, `xhigh`)
 
 Print this template, filled in, as the reply body. Keep the headings verbatim.
 
@@ -59,10 +72,13 @@ documents you analyzed; ask the user when that is unclear.
 
 The file mirrors §1–§4 one-to-one: same headings, same bullets, nothing extra.
 
-## Phase 3 — implement
+## Phase 3 — implement (Claude: Sonnet, `high`)
 
-Wait for the user's go-ahead ("go", "implement", "do it"). Then:
+Wait for the user's go-ahead ("Go"; also accept "go", "implement", "do it").
+Then:
 
+- Switch to Sonnet with `high` effort as described in **Model and effort**
+  before editing code.
 - No branch yet → use the `pr-branch` skill; never invent a branch name.
 - MD file exists → append a `# TODO` section to it. Otherwise print the TODO
   list in chat.
@@ -75,7 +91,18 @@ Wait for the user's go-ahead ("go", "implement", "do it"). Then:
   - [ ] Cover upsert, get, has, list, remove
   ```
 
-- Tick items as they land: `- [ ]` → `- [x]`. Never mark an item done before its
-  tests pass.
+- Implement the plan, ticking items as they land: `- [ ]` → `- [x]`. Never mark
+  an item done before its tests pass.
 - Stay inside the plan; if reality forces a deviation, stop and say so.
-- Run the §4 tests before reporting the PR ready.
+- Run the §4 tests and the repo's checks needed for the change before pushing.
+- Commit the work and push the branch: `git push -u origin <branch>`.
+
+### Draft PR
+
+After tests pass and the branch is pushed:
+
+- Check for an existing PR on the branch:
+  `gh pr list --head <branch> --state open --json number,isDraft,url`.
+- Existing PR → report its URL; push updates to it, never create a duplicate.
+- No PR → create a draft with `gh pr create --draft`, titled from the ticket
+  and summarized from the §1–§4 restatement plus the tests run. Report the URL.
