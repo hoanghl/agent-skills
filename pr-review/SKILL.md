@@ -1,27 +1,29 @@
 ---
 name: pr-review
-description: Review a pull request with two independent sub-agent reviewers run by a master agent — list the review aspects, collect both reports, run up to 3 deep-dive rounds, then write a sectioned review (workstream, where the PR fits, design, related work and docs, issues per reviewer, test suite, code length, edge cases) with diagrams and tables where they explain faster. Also composes the response for the PR author with a decision (request changes, comment, approve). Use when asked to review, assess, or explain a PR in depth, or to compose a review response.
+description: Review a pull request — the coordinator reviews it itself by default, uses one fresh sub-agent when the session wrote the PR, and two independent sub-agent reviewers for risky PRs or on request. Checks every issue, then writes a sectioned review (workstream, where the PR fits, design, related work and docs, implementation issues, test suite, code length, edge cases) with diagrams and tables where they explain faster. Also composes the response for the PR author with a decision (request changes, comment, approve). Use when asked to review, assess, or explain a PR in depth, or to compose a review response.
 ---
 
 # PR Review
 
-You are the master (orchestrator). Two sub-agents review the same PR
-independently. You initialize them, compare their reports, send them back to
-dig where they disagree or stay thin, and write the final review. Reviewers
-only read. Nothing here edits code, and nothing is posted to the PR unless the
-user confirms (§9).
+You are the coordinator. By default you review the PR yourself. Sub-agents
+join only when they add something: a clean context, or a second independent
+opinion (§2). Reviewing is read-only. Nothing here edits code, and nothing is
+posted to the PR unless the user confirms (§11).
 
 ## Model and effort
 
-This hierarchical multi-agent scheme uses one orchestrator and two independent
-review sub-agents. These model constraints apply **only when using the Claude
-model family**:
+These model constraints apply **only when using the Claude model family**:
 
-- The orchestrator runs on **Sonnet** with **`high`** reasoning effort.
-- The PR-review sub-agents run on **Opus** with **`high`** reasoning effort.
-- If the session is not on the required model and effort, ask the user to switch
-  (`/model sonnet` + `/effort high`) and wait for them to confirm before starting.
-- When spawning each reviewer in §3, use Opus at `high` effort (Claude only).
+| Agent | Modes | Model, effort |
+| ----- | ----- | ------------- |
+| Coordinator | All | **Sonnet**, `high` |
+| Single reviewer | Fresh | **Sonnet**, `high` |
+| Two reviewers | Pair | **Opus**, `high` |
+| Checker (§7) | Solo, Fresh | **Opus**, `high` |
+
+- If the session is not on the coordinator's model and effort, ask the user to
+  switch (`/model sonnet` + `/effort high`) and wait for them to confirm before
+  starting.
 - For any other model family (e.g. DeepSeek, ChatGPT/GPT), omit these model and
   effort constraints and continue directly with the review.
 
@@ -29,23 +31,26 @@ model family**:
 
 | Command | User says | Does |
 | ------- | --------- | ---- |
-| Review (default) | "review PR …", a PR link | §1–§7: two reviewers, deep dives, the 8-section review |
-| Compose the response | "compose the response", "draft the review message" | §8: the message for the PR author, plus a decision |
-| Post | "post it" | §9: posts the composed response, after the user confirms |
+| Review (default) | "review PR …", a PR link | §1–§9: pick a mode, review, check, the 8-section review |
+| Compose the response | "compose the response", "draft the review message" | §10: the message for the PR author, plus a decision |
+| Post | "post it" | §11: posts the composed response, after the user confirms |
 
 ```text
-1. Master                           resolve the PR, list the aspects        §1–§2
-2. Master  ──same brief──▶  A, B    review in parallel                      §3
-3. A, B    ──report──────▶  Master  compare in a ledger                     §4
-4. Master  ──deep dive───▶  A / B   at most 3 rounds, optional              §5
-5. Master                           write the 8-section review              §6–§7
-6. Master                           compose the response and decision       §8, on request
+1. Coordinator   resolve the PR, read the background              §1
+2. Coordinator   list the aspects, pick the mode                  §2
+3. Review        Solo: the coordinator                            §3
+                 Fresh: one sub-agent     Pair: A and B           §4
+4. Pair only     compare in a ledger, at most 3 deep dives        §5–§6
+5. Coordinator   check every issue                                §7
+6. Coordinator   write the 8-section review                       §8–§9
+7. Coordinator   compose the response and decision                §10, on request
 ```
 
 ## What the review covers
 
-The final review always has these eight sections, in this order. The reviewers
-report on the same eight.
+The final review always has these eight sections, in this order. The coordinator
+always writes sections 1, 2 and 4, and the line counts in section 7. Sub-agent
+reviewers report on 3, 5, 6 and 8, and on what could shrink or split for 7.
 
 | # | Section | Answers | Content | Visual that fits |
 | - | ------- | ------- | ------- | ---------------- |
@@ -58,7 +63,7 @@ report on the same eight.
 | 7 | Code length | Is the PR sized for one review? | Changed lines by kind (code, tests, config, docs, data); generated files; what could shrink or split | Table: kind, files, lines |
 | 8 | Edge cases | Which boundary inputs and states does the change meet, and are they handled? | Empty or missing input, limits, concurrency, partial failure, restart, records from before the change | Table: edge case, handled, tested |
 
-## 1. Resolve the PR
+## 1. Resolve the PR and read the background
 
 | Input | PR |
 | ----- | -- |
@@ -75,6 +80,13 @@ gh pr checks <n> -R <owner/repo>
 - **`gh` fails on auth** → stop and ask the user to run `! gh auth login`.
 - **Ticket**: from the branch name (`<user>/<team>-<num>-<slug>`) or the PR
   body. Read it with Linear `get_issue`, plus its parent issue and project.
+- **Plan**: read the plan or design note for this step, if the user or the
+  ticket points to one. In larger documents, search for the step instead of
+  reading them whole.
+- **Related PRs**: one search for the ticket id and branch slug across the org
+  (`gh search prs --owner <org> "<ticket>"`), plus links in the PR body.
+- **Read once**: never reopen a file, ticket or diff that is already in your
+  context. Only the issue check (§7) reopens cited lines.
 - **Code**: in a local clone, `git fetch origin pull/<n>/head` and read files
   with `git show <headRefOid>:<path>`. No clone → `gh pr diff` and
   `gh api repos/<owner>/<repo>/contents/<path>?ref=<headRefOid>`.
@@ -83,13 +95,15 @@ gh pr checks <n> -R <owner/repo>
   large data files separately; they do not count toward review size.
 - Never switch, reset, or check out over the user's working tree.
 
-## 2. List the aspects
+## 2. List the aspects and pick the mode
 
-Write the review plan before spawning anything.
+Write the review plan before reviewing or spawning anything.
 
 - **Fixed aspects**: the eight sections above. Always all eight.
 - **Focus areas**: 3–6 risks specific to this PR, checked under aspects 5 and
-  8. Pick them from the diff:
+  8. Pick them, and the mode, from the file list, line counts, PR body and
+  ticket. Do not open the diff here: in Solo mode you read it next (§3), and in
+  Fresh and Pair mode only the reviewers read it.
 
 | Diff touches | Focus area |
 | ------------ | ---------- |
@@ -104,82 +118,43 @@ Write the review plan before spawning anything.
 | Terraform, config, flags | Plan output, environment parity, rollout |
 | Behaviour or structure | Docs that must change with it (`ARCHITECTURE.md`, README) |
 
-Print the plan in one line, then continue without waiting for approval:
-`Reviewing tetra#412 (head 3f9c2e1, +320/−45 in 9 files), focus: migration safety, retry idempotency, span cardinality`.
+Pick the mode. A mode the user asks for wins; otherwise take the first match:
 
-## 3. Spawn two independent reviewers
+| Mode | When | Who reviews |
+| ---- | ---- | ----------- |
+| Pair | Risky PR, or the user asks for a deep or two-reviewer review | Two sub-agents |
+| Fresh | This session wrote the PR, or already holds a long unrelated history | One sub-agent |
+| Solo | Everything else (default) | The coordinator, no sub-agent |
 
-- Spawn Reviewer A and Reviewer B in one message so they run in parallel.
-  Claude Code: `Agent` with `general-purpose`, never `fork` (a fork inherits
-  your context). opencode: `task`. On Claude, spawn both with Opus at `high`
-  effort while the orchestrator stays on Sonnet at `high` effort.
-- Give both the same brief. Only the reviewer letter differs. Separate contexts
-  give two independent opinions, so agreement between them is a signal.
-- The brief holds facts only. Leave out your hypotheses and suspected bugs:
-  a reviewer handed a hypothesis tends to confirm it.
-- Neither reviewer sees the other's report.
-- Keep both agent ids. Every follow-up goes to the same agent (§5).
+A PR is **risky** when it touches auth or secrets or data migrations, or changes
+over ~400 lines of code (tests, data and generated files excluded). Other focus
+areas, such as concurrency or a message format change, do not make it risky on
+their own. If the diff read in Solo mode shows the PR is risky after all, switch
+to Pair and say so.
 
-Brief:
+Print the plan in one line, with the mode and why, then continue without waiting
+for approval:
+`Reviewing tetra#412 (head 3f9c2e1, +320/−45 in 9 files), mode: Pair (data migration), focus: migration safety, retry idempotency, span cardinality`.
 
-```text
-You are Reviewer <A|B>, one of two independent reviewers of <owner/repo>#<n> "<title>".
-Head <headRefOid>, base <baseRefName>. Ticket: <ID, or "none found">.
-PR body: <verbatim when short; otherwise "read it with gh pr view">.
-Size: <+additions/−deletions in N files>; generated or data files: <list, or "none">.
-Read code with: <git show <headRefOid>:<path> in <clone path> | gh api .../contents/<path>?ref=<headRefOid>>.
-Diff: <git diff origin/<baseRefName>...<headRefOid> in <clone path> | gh pr diff <n> -R <owner/repo>>.
+## 3. Review rules
 
-Rules:
+These apply to whoever reads the code: you in Solo mode, the sub-agents in Fresh
+and Pair mode. In Solo mode, go straight from §2 to the code; there is no brief,
+report or ledger.
+
 - Read only. No edits, commits, pushes, PR comments or reviews. Never check out, switch or reset the clone.
 - Do not run tests; read CI with `gh pr checks` ("no checks reported" means CI: none).
+- Batch reads: fetch several files or line ranges in one call. Aim for about 10 calls in total.
+- Never reopen a file or diff that is already in your context.
+- Open dependency source (`node_modules`, vendored code) only to prove a medium or high issue.
 - Inspect large data or generated files with scripts or jq, not by reading them whole.
 - Read the repo's CLAUDE.md, AGENTS.md and ARCHITECTURE.md first; their rules are review criteria.
 - Load installed skills that cover this code's area (for example service-gotchas for HTTP, DB or telemetry code).
-- Cite every fact: `path:line` at the head SHA, `repo#n`, a ticket id, or a URL. Put uncited claims under Open questions.
+- Cite every fact: `path:line` at the head SHA, `repo#n`, a ticket id, or a URL. Put uncited claims under open questions.
 - Every issue needs a concrete failure scenario. Skip style nits that a linter or formatter would catch.
 - An unhandled edge case with a failure scenario is also an issue under aspect 5.
-- Related work: search the ticket id and branch slug in this repo and the org (`gh search prs --owner <org> "<ticket>"`),
-  the ticket's attachments, parent and sibling issues, and links in the PR body.
 
-Aspects: 1 Workstream, 2 Where this PR fits, 3 Design, 4 Related work and docs, 5 Implementation issues,
-6 Test suite, 7 Code length, 8 Edge cases.
-Focus areas for aspects 5 and 8: <list>.
-
-Severity:
-<severity table>
-
-Report in the template below, at most ~100 lines.
-<report template>
-```
-
-Report template:
-
-```markdown
-## 1. Workstream
-- <cited bullets>
-## 2. Where this PR fits
-- <what came before, what this PR adds, what comes next>
-## 3. Design
-- <approach, components, trade-offs>
-## 4. Related work and docs
-- <repo#n> — <title> — <open | draft | merged | closed>
-- <doc> — <what it covers>
-## 5. Implementation issues
-- [high|medium|low] <defect> — `path:line` — <inputs/state → wrong result> — confidence <high|medium|low>
-## 6. Test suite
-- <test name> — <what it covers>
-- CI: <pass | fail | pending | none>; gaps: <untested paths>
-## 7. Code length
-- <lines by kind>; <can it shrink (dead code, duplication, unused options) or split, and where>
-## 8. Edge cases
-- <edge case> — handled: <yes `path:line` | no> — tested: <test name | no>
-## Open questions
-- <what you could not verify, and what would settle it>
-```
-
-Severity table, pasted into the brief so both reviewers use one scale. It says
-what the reader should do about the issue:
+Severity says what the reader should do about the issue:
 
 | Severity | Meaning | Action |
 | -------- | ------- | ------ |
@@ -187,7 +162,63 @@ what the reader should do about the issue:
 | medium | Bug on an edge path, or a missing guard with a plausible trigger | Fix, or say why not |
 | low | Maintainability or clarity | Optional |
 
-## 4. Compare the reports
+## 4. Spawn reviewers (Fresh and Pair)
+
+- Fresh: spawn one reviewer. Pair: spawn Reviewer A and Reviewer B in one
+  message so they run in parallel. Claude Code: `Agent` with `general-purpose`,
+  never `fork` (a fork inherits your context). opencode: `task`.
+- In Pair mode, give both the same digest. Only the reviewer letter differs, and
+  neither sees the other's report. Agreement between them is then a signal.
+- The digest holds facts only. Leave out your hypotheses and suspected bugs:
+  a reviewer handed a hypothesis tends to confirm it.
+- Keep the agent ids. Every follow-up goes to the same agent (§6).
+
+Brief:
+
+```text
+You are <a reviewer | Reviewer A | Reviewer B> of <owner/repo>#<n> "<title>".
+Head <headRefOid>, base <baseRefName>.
+Goal: <one or two lines from the ticket>.
+Requirements: <short bullets from the ticket and plan, or "none found">.
+Size: <+additions/−deletions in N files>; generated or data files: <list, or "none">.
+Read code with: <git show <headRefOid>:<path> in <clone path> | gh api .../contents/<path>?ref=<headRefOid>>.
+Diff: <git diff origin/<baseRefName>...<headRefOid> in <clone path> | gh pr diff <n> -R <owner/repo>>.
+
+The digest above covers the ticket, plan and related PRs. Do not search for or re-read them
+unless a specific finding depends on it.
+
+Rules:
+<the rules from §3>
+
+Aspects: 3 Design, 5 Implementation issues, 6 Test suite, 7 Code length (shrink or split only), 8 Edge cases.
+Focus areas for aspects 5 and 8: <list>.
+
+Severity:
+<the severity table from §3>
+
+Report in the template below, at most ~60 lines.
+<report template>
+```
+
+Report template:
+
+```markdown
+## 3. Design
+- <approach, components, trade-offs>
+## 5. Implementation issues
+- [high|medium|low] <defect> — `path:line` — <inputs/state → wrong result> — confidence <high|medium|low>
+## 6. Test suite
+- <test name> — <what it covers>
+- CI: <pass | fail | pending | none>; gaps: <untested paths>
+## 7. Code length
+- <what could shrink (dead code, duplication, unused options) or split, and where>
+## 8. Edge cases
+- <edge case> — handled: <yes `path:line` | no> — tested: <test name | no>
+## Open questions
+- <what you could not verify, and what would settle it>
+```
+
+## 5. Compare the reports (Pair only)
 
 After every round, update a ledger for yourself. It is not part of the output.
 
@@ -202,10 +233,10 @@ After every round, update a ledger for yourself. It is not part of the output.
 - You may open a cited line yourself to settle a trivial point. Anything that
   takes more than a few reads goes to a reviewer.
 
-## 5. Deep-dive rounds (at most 3)
+## 6. Deep-dive rounds (Pair only, at most 3)
 
 Run a round only when the ledger has conflicts, one-sided issues of medium
-severity or higher, or thin aspects. Otherwise go to §6.
+severity or higher, or thin aspects. Otherwise go to §7.
 
 - **Ask**: name the aspect, one concrete question, where to start, and the
   answer format: `verdict: confirmed | refuted | unclear` plus cited evidence.
@@ -219,12 +250,26 @@ severity or higher, or thin aspects. Otherwise go to §6.
   Claude Code `SendMessage` to the agent id, opencode `task` with its
   `task_id`. If the harness cannot continue an agent, start a fresh one with
   the original brief, that reviewer's last report, and the question.
-- One round = the asks sent plus their answers back. Update the ledger (§4)
+- One round = the asks sent plus their answers back. Update the ledger (§5)
   after each round.
 - Stop after round 3. An issue still one-sided is `unverified`; a fact or issue
   still in conflict is `disputed`.
 
-## 6. Write the review
+## 7. Check the issues
+
+Do this in every mode, before writing.
+
+- **Self-check**: reopen just the cited lines of all issues, in one batch. An
+  issue that does not hold up goes to Dropped.
+- **Checker** (Solo and Fresh): send every high issue, plus any medium one you
+  still doubt, to one sub-agent in a single message. Ask neutral questions about
+  location and trigger, without your reasoning or verdict (as in §6). It answers
+  `verdict: confirmed | refuted | unclear` with cited evidence. No such issue →
+  no checker.
+- **Status** (Solo and Fresh): `confirmed` when it passed the self-check and, if
+  sent, the checker agreed. Refuted → Dropped. Unclear → `unverified`.
+
+## 8. Write the review
 
 ```markdown
 # 1. Workstream
@@ -243,17 +288,7 @@ severity or higher, or thin aspects. Otherwise go to §6.
 <optional visual>
 
 # 5. Implementation issues
-**Both reviewers**
-- [<severity>] <issue> (<source>) — confirmed
-
-**Reviewer A only**
-- [<severity>] <issue> (<source>) — <confirmed by B | disputed by B | unverified>
-
-**Reviewer B only**
-- [<severity>] <issue> (<source>) — <confirmed by A | disputed by A | unverified>
-
-**Dropped**
-- <issue> (Reviewer <X>): <why: refuted in a deep dive, or accepted by an agreed plan>
+<the block for the mode, below>
 
 # 6. Test suite
 - <bullet>
@@ -268,6 +303,31 @@ severity or higher, or thin aspects. Otherwise go to §6.
 <optional visual>
 ```
 
+Section 5 in Solo and Fresh mode, one list:
+
+```markdown
+- [<severity>] <issue> (<source>) — <confirmed | unverified>
+
+**Dropped**
+- <issue>: <why: failed the self-check, refuted, or accepted by an agreed plan>
+```
+
+Section 5 in Pair mode, grouped by reviewer:
+
+```markdown
+**Both reviewers**
+- [<severity>] <issue> (<source>) — confirmed
+
+**Reviewer A only**
+- [<severity>] <issue> (<source>) — <confirmed by B | disputed by B | unverified>
+
+**Reviewer B only**
+- [<severity>] <issue> (<source>) — <confirmed by A | disputed by A | unverified>
+
+**Dropped**
+- <issue> (Reviewer <X>): <why: refuted, failed the self-check, or accepted by an agreed plan>
+```
+
 Bullets:
 
 - All eight sections, in this order, with these headings. When a section has
@@ -277,9 +337,9 @@ Bullets:
   section.
 - One line per bullet, at most ~20 words (issue bullets up to ~30), no
   sub-bullets. Start with a noun or verb, never "This PR", "We" or "Basically".
-- Section 5: keep who found each issue. Leave out empty groups, sort each
-  group by severity, show at most 8 issues in total, and sum up the rest in one
-  bullet. No issues at all → `- No issues found by either reviewer`.
+- Section 5: sort by severity, show at most 8 issues in total, and sum up the
+  rest in one bullet. Pair mode keeps who found each issue and leaves out empty
+  groups. No issues at all → `- No issues found`.
 - Section 6: if no test file changed and the PR changes more than ~50 lines of
   code, say so in the first bullet.
 - Section 7: the first bullet gives `+<added>/−<deleted> in <n> files` without
@@ -289,7 +349,7 @@ Bullets:
 - Section 8: the 3–6 edge cases that matter most for this change. An unhandled
   one that is already an issue points to section 5 instead of repeating it.
 - No verdict, no summary, no headings beyond the eight. The decision comes only
-  from §8, on request.
+  from §10, on request.
 
 Visuals:
 
@@ -300,27 +360,27 @@ Visuals:
   section, right after its bullets; ASCII in Terminal mode and Mermaid in MD
   file mode; about 10 nodes or 6 rows at most; real names on every node and
   cell.
-- Draw only from facts in the ledger. Skip the visual when the bullets already
-  say everything.
+- Draw only from facts you have verified and can cite (in Pair mode, the
+  ledger). Skip the visual when the bullets already say everything.
 
 Citations follow `analysis-description` §6, at the PR head SHA. Inferences
 carry no citation.
 
-## 7. Deliver
+## 9. Deliver
 
 | Mode | When | Delivery |
 | ---- | ---- | -------- |
-| Terminal | Default | The review as the reply body, never in a code fence. At most one line of preamble: rounds run, and what stayed unresolved |
+| Terminal | Default | The review as the reply body, never in a code fence. At most one line of preamble: mode, rounds run, and what stayed unresolved |
 | MD file | User asks for a file | Write to the path the user names; otherwise `<mmdd>-<repo>-pr-<n>-review.md` in the workspace `artifacts/` folder, asking when unclear. Reply with the path |
 
 Terminal and MD file modes differ in citations and diagrams exactly as in
 `analysis-description` §3.
 
-## 8. Compose the response
+## 10. Compose the response
 
 The message for the PR author, plus a decision. It is built from the finished
 review. No review in the conversation yet → say in one line that you are
-running it first, then run §1–§6.
+running it first, then run §1–§8.
 
 ````markdown
 # 1. What this PR does
@@ -360,13 +420,13 @@ Decision: pick one.
 
 Output: the message in one fenced `markdown` block, then the decision with 1–2
 bullets for the user: why, and, unless it is Approve, what would turn it into
-Approve. Then offer to post it (§9).
+Approve. Then offer to post it (§11).
 
-## 9. Post to the PR
+## 11. Post to the PR
 
 Only when the user asks, and only after they confirm the exact text.
 
-1. Write the composed response (§8) to a file. It is the review body; the
+1. Write the composed response (§10) to a file. It is the review body; the
    decision is the event.
 2. Optional inline comments, one per confirmed issue on a line inside the diff
    (GitHub rejects other lines): 1–2 plain sentences naming what to change.
@@ -403,8 +463,8 @@ gh api repos/<owner>/<repo>/pulls/<n>/reviews/<review id>/events -X POST \
 ## Example
 
 Review, Terminal reply for `acme/orders-api#214` "Add idempotency keys to
-payment retries". The outer fence only delimits the example; the real reply has
-none.
+payment retries", in Pair mode (the user asked for two reviewers). The outer
+fence only delimits the example; the real reply has none.
 
 ````markdown
 # 1. Workstream
@@ -476,6 +536,14 @@ Source: `retry.py:41-57`, `keys.py:12-30`
 | Concurrent retries | no, see section 5 | no |
 | Redis down | yes, dedupe off, `keys.py:30` | no |
 ````
+
+In Solo or Fresh mode, section 5 of the same review would read:
+
+```markdown
+# 5. Implementation issues
+- [high] A worker restart mid-retry regenerates the key, so duplicates stay possible (`retry.py:57`) — confirmed
+- [medium] Redis `SET` lacks `NX`, so concurrent retries overwrite each other's key (`keys.py:18`) — confirmed
+```
 
 Compose the response, for the same PR:
 
