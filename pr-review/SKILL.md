@@ -124,9 +124,10 @@ Pick the mode. A mode the user asks for wins; otherwise take the first match:
 | Fresh | This session wrote the PR, or already holds a long unrelated history | One sub-agent |
 | Solo | Everything else (default) | The coordinator, no sub-agent |
 
-A PR is **risky** when it touches auth or secrets, data migrations,
-concurrency, a public API or message format, or changes over ~400 lines of code
-(tests, data and generated files excluded).
+A PR is **risky** when it touches auth or secrets or data migrations, or changes
+over ~400 lines of code (tests, data and generated files excluded). Other focus
+areas, such as concurrency or a message format change, do not make it risky on
+their own.
 
 Print the plan in one line, with the mode and why, then continue without waiting
 for approval:
@@ -457,7 +458,7 @@ gh api repos/<owner>/<repo>/pulls/<n>/reviews/<review id>/events -X POST \
 ## Example
 
 Review, Terminal reply for `acme/orders-api#214` "Add idempotency keys to
-payment retries", in Pair mode (concurrent retries make it risky). The outer
+payment retries", in Pair mode (the user asked for two reviewers). The outer
 fence only delimits the example; the real reply has none.
 
 ````markdown
