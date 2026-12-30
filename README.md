@@ -6,6 +6,12 @@
 npx -y skills add https://github.com/hoanghl/agent-skills -g --all
 ```
 
+### Command to install other skills not in this repo but useful
+
+```bash
+npx -y skills add https://github.com/cathrynlavery/diagram-design -g --all
+```
+
 ## Skills
 
 ### analysis-description
