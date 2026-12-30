@@ -27,4 +27,4 @@ npx -y skills add https://github.com/cathrynlavery/diagram-design -g --all
 - Turn analysis docs into an implementation plan, then work through it.
 
 ### pr-review
-- Review a PR with two independent reviewers and compose the author response.
+- Review a PR and compose the author response; two independent reviewers for risky PRs.
