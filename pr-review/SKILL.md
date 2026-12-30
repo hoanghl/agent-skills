@@ -49,8 +49,8 @@ These model constraints apply **only when using the Claude model family**:
 ## What the review covers
 
 The final review always has these eight sections, in this order. The coordinator
-always writes sections 1, 2, 4 and 7. Sub-agent reviewers report only on 3, 5, 6
-and 8.
+always writes sections 1, 2 and 4, and the line counts in section 7. Sub-agent
+reviewers report on 3, 5, 6 and 8, and on what could shrink or split for 7.
 
 | # | Section | Answers | Content | Visual that fits |
 | - | ------- | ------- | ------- | ---------------- |
@@ -101,7 +101,9 @@ Write the review plan before reviewing or spawning anything.
 
 - **Fixed aspects**: the eight sections above. Always all eight.
 - **Focus areas**: 3–6 risks specific to this PR, checked under aspects 5 and
-  8. Pick them from the diff:
+  8. Pick them, and the mode, from the file list, line counts, PR body and
+  ticket. Do not open the diff here: in Solo mode you read it next (§3), and in
+  Fresh and Pair mode only the reviewers read it.
 
 | Diff touches | Focus area |
 | ------------ | ---------- |
@@ -127,7 +129,8 @@ Pick the mode. A mode the user asks for wins; otherwise take the first match:
 A PR is **risky** when it touches auth or secrets or data migrations, or changes
 over ~400 lines of code (tests, data and generated files excluded). Other focus
 areas, such as concurrency or a message format change, do not make it risky on
-their own.
+their own. If the diff read in Solo mode shows the PR is risky after all, switch
+to Pair and say so.
 
 Print the plan in one line, with the mode and why, then continue without waiting
 for approval:
@@ -187,7 +190,7 @@ unless a specific finding depends on it.
 Rules:
 <the rules from §3>
 
-Aspects: 3 Design, 5 Implementation issues, 6 Test suite, 8 Edge cases.
+Aspects: 3 Design, 5 Implementation issues, 6 Test suite, 7 Code length (shrink or split only), 8 Edge cases.
 Focus areas for aspects 5 and 8: <list>.
 
 Severity:
@@ -207,6 +210,8 @@ Report template:
 ## 6. Test suite
 - <test name> — <what it covers>
 - CI: <pass | fail | pending | none>; gaps: <untested paths>
+## 7. Code length
+- <what could shrink (dead code, duplication, unused options) or split, and where>
 ## 8. Edge cases
 - <edge case> — handled: <yes `path:line` | no> — tested: <test name | no>
 ## Open questions
