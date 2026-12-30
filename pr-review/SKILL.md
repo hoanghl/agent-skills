@@ -5,10 +5,25 @@ description: Review a pull request with two independent sub-agent reviewers run 
 
 # PR Review
 
-You are the master. Two sub-agents review the same PR independently. You
-compare their reports, send them back to dig where they disagree or stay thin,
-and write the final review. Reviewers only read. Nothing here edits code, and
-nothing is posted to the PR unless the user confirms (§9).
+You are the master (orchestrator). Two sub-agents review the same PR
+independently. You initialize them, compare their reports, send them back to
+dig where they disagree or stay thin, and write the final review. Reviewers
+only read. Nothing here edits code, and nothing is posted to the PR unless the
+user confirms (§9).
+
+## Model and effort
+
+This hierarchical multi-agent scheme uses one orchestrator and two independent
+review sub-agents. These model constraints apply **only when using the Claude
+model family**:
+
+- The orchestrator runs on **Sonnet** with **`high`** reasoning effort.
+- The PR-review sub-agents run on **Opus** with **`high`** reasoning effort.
+- If the session is not on the required model and effort, ask the user to switch
+  (`/model sonnet` + `/effort high`) and wait for them to confirm before starting.
+- When spawning each reviewer in §3, use Opus at `high` effort (Claude only).
+- For any other model family (e.g. DeepSeek, ChatGPT/GPT), omit these model and
+  effort constraints and continue directly with the review.
 
 ## Commands
 
@@ -96,7 +111,8 @@ Print the plan in one line, then continue without waiting for approval:
 
 - Spawn Reviewer A and Reviewer B in one message so they run in parallel.
   Claude Code: `Agent` with `general-purpose`, never `fork` (a fork inherits
-  your context). opencode: `task`.
+  your context). opencode: `task`. On Claude, spawn both with Opus at `high`
+  effort while the orchestrator stays on Sonnet at `high` effort.
 - Give both the same brief. Only the reviewer letter differs. Separate contexts
   give two independent opinions, so agreement between them is a signal.
 - The brief holds facts only. Leave out your hypotheses and suspected bugs:
