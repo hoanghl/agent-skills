@@ -3,13 +3,13 @@
 ## Command to install all these skills
 
 ```bash
-npx -y skills add https://github.com/hoanghl/agent-skills -g --all
+npx -y skills add https://github.com/hoanghl/agent-skills -g --skill '*' --agent claude-code opencode -y
 ```
 
 ### Command to install other skills not in this repo but useful
 
 ```bash
-npx -y skills add https://github.com/cathrynlavery/diagram-design -g --all
+npx -y skills add https://github.com/cathrynlavery/diagram-design -g --agent claude-code opencode -y
 ```
 
 ## Skills
