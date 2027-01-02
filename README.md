@@ -18,7 +18,7 @@ npx -y skills add https://github.com/cathrynlavery/diagram-design -g --agent cla
 - Format finished research as numbered sections with concise, cited bullets.
 
 ### pr-branch
-- Create a ticket branch, isolated worktree, and Paradev workspace.
+- Create a ticket branch, isolated worktree, and Orca workspace.
 
 ### pr-description
 - Write a concise, bullet-point pull request description from the actual diff.
