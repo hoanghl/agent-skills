@@ -1,17 +1,18 @@
 ---
 name: pr-branch
-description: Create a work branch from the latest main, named `<user>/<TICKET>-<slug>` from a Linear ticket, check it out in its own worktree under the Paradev worktrees folder, and register a Paradev workspace for that worktree. Use when starting a ticket, creating branches, worktrees or Paradev workspaces, or when asked to branch off for a task.
+description: Create a work branch from the latest main, named `<user>/<TICKET>-<slug>` from a Linear ticket, check it out in its own Orca-managed worktree, and register an Orca workspace for that worktree. Use when starting a ticket, creating branches, worktrees or Orca workspaces, or when asked to branch off for a task.
 ---
 
 # PR Branch
 
 One fresh branch per ticket, cut from the latest base, checked out in its own
-worktree and opened as a Paradev workspace. The current checkout stays where it
-was. Never guess a ticket, a repo or a Paradev project, and never branch from a
+worktree and opened as an Orca workspace. The current checkout stays where it
+was. Never guess a ticket, a repo or an Orca repo, and never branch from a
 stale local copy.
 
-Paradev CLI: `superset` (alias `paradev`). Outside a Paradev terminal it may
-not be on `PATH`; use `~/.superset/bin/superset` then.
+Orca CLI: `orca` (or `$ORCA_CLI_COMMAND` when Orca provides one). If the CLI
+cannot reach Orca, report the error. Run `orca open` only when `orca status
+--json` shows `result.app.running: false` and no `restarting`.
 
 ## 1. Resolve the repo
 
@@ -22,7 +23,7 @@ not be on `PATH`; use `~/.superset/bin/superset` then.
 | No match, or several candidates | Ask with the `question` tool |
 
 Match on the `origin` URL and the project the ticket belongs to. Never guess
-between repos. The Paradev project list (step 2) doubles as the list of clones.
+between repos. The Orca repo list (step 2) doubles as the list of clones.
 
 Work against the repo's **main checkout**, even when the working directory is
 one of its worktrees:
@@ -31,25 +32,22 @@ one of its worktrees:
 REPO=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
 ```
 
-## 2. Resolve the Paradev project
+## 2. Resolve the Orca repo
 
 Do this before creating anything, so a failure here leaves nothing half-made.
 
 ```sh
-superset auth whoami --json
-superset projects list --local --json
+orca repo list --json
 ```
 
-- **`whoami` fails** → stop and ask the user to run `! superset auth login`
-  (opens a browser). The desktop app's login does not carry over to the CLI.
-  Continue once it succeeds.
-- **Exactly one project whose repo path is `$REPO`** → use it, and say which
-  (name and id). Compare real paths.
-- **No project for `$REPO`, several, or the request could belong to more than
-  one project** → ask with the `question` tool: header `Paradev project`,
-  question `Which Paradev project is this branch for?`. Offer the projects
-  that point at the same GitHub repo, plus "no workspace (branch and worktree
-  only)". Never pick one by name similarity alone.
+- **Exactly one Orca repo whose path is `$REPO`** → use its `id`, and say
+  which (display name and id). Compare real paths.
+- **No repo for `$REPO`, several, or the request could belong to more than one
+  repo** → ask with the `question` tool: header `Orca repo`, question `Which
+  Orca repo is this branch for?`. Offer the repos that point at the same Git
+  remote, plus `Register $REPO in Orca`. If the user picks register, run
+  `orca repo add --path "$REPO" --json` and use the returned repo id. Never
+  pick by name similarity alone.
 
 ## 3. Resolve the base
 
@@ -75,10 +73,11 @@ Ask only when the repo has several plausible long-lived branches and no default.
   If the user confirms none, name the branch `<user>/<slug>` and state that it
   is not tracked to a ticket.
 
-## 5. Name the branch
+## 5. Name the branch and worktree
 
 ```
-<user>/<TICKET>-<slug>
+<branch> = <user>/<TICKET>-<slug>
+<name>   = <TICKET>-<slug>
 ```
 
 - `<user>` — `hoanghl`, unless the user asks for another prefix.
@@ -93,69 +92,57 @@ Slug rules:
 - Keep the nouns and verbs that name the work; 3–5 words, 40 characters max.
 
 Example: TOM-33 "Step 1: Wire protocol and codec" →
-`hoanghl/tom-33-wire-protocol-codec`.
+branch `hoanghl/tom-33-wire-protocol-codec`, worktree name
+`tom-33-wire-protocol-codec`.
 
-## 6. Create the branch
+## 6. Create the branch and worktree
 
 ```sh
 git -C "$REPO" fetch origin <base> --prune
-git -C "$REPO" branch --no-track <branch> origin/<base>
+orca worktree create --repo id:<repo-id> --name <name> \
+  --branch <branch> --base-branch origin/<base> --no-parent --json
 ```
 
-**Never move the current checkout onto it**: no `git switch`, `git checkout
--b`, or anything else that changes the current branch. The branch is checked
-out only in its new worktree (step 7).
-
+- **Do not create the git branch or worktree by hand first.**
+  `orca worktree create` creates both; pre-creating the branch makes Orca treat
+  the name as taken and add a numeric suffix.
+- **Never move the current checkout**: no `git switch`, `git checkout -b`, or
+  anything else that changes the current branch. The branch is checked out
+  only in the new Orca worktree.
 - **Uncommitted or untracked files** → never a blocker, because nothing in the
   current checkout moves. Do not ask to commit or stash, and do not call
   untracked files "dirty"; mention them only if they matter to the task.
-- **No `origin` remote** → branch from the local base instead.
-- **Branch exists locally or on the remote** → do not reuse it silently; ask
-  whether to use the existing branch for the worktree and workspace, or pick a
-  different slug.
+- **No `origin` remote** → skip the fetch and pass `--base-branch <base>`
+  instead of `origin/<base>`.
+- **Branch exists locally or on the remote** → do not reuse it silently. Check
+  for an existing Orca workspace with `orca worktree show --worktree
+  branch:<branch> --json`; if one exists, report it instead of creating
+  another. Otherwise ask whether to pick a different slug or stop.
+- **Do not pass** `--agent`, `--prompt`, `--activate`, or `--setup` unless the
+  user asks for them; leave `--no-parent` so the ticket workspace is
+  independent.
+- **Create fails** → report the error and follow the CLI's printed next step.
+  If the outcome is unknown, check `orca worktree ps --json` or reuse
+  `--retry-request <id>` from the error; never start a fresh create, which can
+  make a duplicate.
 
-## 7. Create the worktree
+Read the created worktree from `result.worktree`:
 
-```sh
-WT=/Volumes/tf-ssd/hoanghl/.superset/worktrees/<project-name>/<branch>
-git -C "$REPO" worktree add "$WT" <branch>
-git -C "$REPO" config branch.<branch>.base <base>
-```
+- `result.worktree.path` — the Orca-managed worktree path.
+- `result.worktree.id` — the exact selector for later commands.
+- `result.worktree.branch` — the branch it checked out.
 
-- `<project-name>` — the Paradev project name from step 2 (`eva`,
-  `tetra-gateway`, …). This is the folder Paradev uses for its own worktrees.
-  With no Paradev project, use the repo folder name.
-- `branch.<branch>.base` is where Paradev reads the base it diffs against.
-- **`$WT` already exists** → stop and ask. Never reuse, overwrite or delete it.
+If the path or branch differs from what was requested, report both and do not
+remove or recreate anything.
 
-## 8. Create the Paradev workspace
-
-Skip this step if the user chose "no workspace" in step 2.
-
-```sh
-superset ws create --local --project <project-id> \
-  --branch <branch> --skip-branch-prefix --json
-```
-
-- Paradev sees `<branch>` already checked out in `$WT` and adopts that
-  worktree; it does not create a second one. `--skip-branch-prefix` keeps the
-  branch name exact.
-- Check that the returned workspace's worktree path is `$WT`. If it differs,
-  report both paths; do not archive or recreate anything.
-- If a workspace for the branch already exists, Paradev returns it. Report it
-  as existing, not created.
-- Do not pass `--agent` or `--prompt` unless the user asks for an agent.
-- **Create fails** → keep the branch and worktree, report the error, and give
-  the exact command to retry.
-
-## 9. Report
+## 7. Report
 
 Short lines plus the ticket link:
 
 ```text
 Created hoanghl/tom-33-wire-protocol-codec from origin/main (3ad42fc)
-Worktree: /Volumes/tf-ssd/hoanghl/.superset/worktrees/eva/hoanghl/tom-33-wire-protocol-codec
-Paradev workspace <id> in project eva. Open it with: superset ws open <id> --local
+Worktree: /Users/hoangle/orca/workspaces/agent-skills/tom-33-wire-protocol-codec
+Orca worktree <id>. Open it with: orca worktree activate --worktree '<id>'
 ```
 
 Then stop: no commits, no push, no PR unless asked.
