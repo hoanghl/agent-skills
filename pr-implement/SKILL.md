@@ -14,9 +14,15 @@ These model constraints apply **only when using the Claude model family**.
 
 - Phases 1–2 (analyze, plan, restate) run on **Opus** with **`xhigh`** reasoning effort.
 - Phase 3 (implement) runs on **Sonnet** with **`high`** reasoning effort.
-- If the session is not on the required model and effort, ask the user to switch
-  (`/model opus` + `/effort xhigh` in phases 1–2, `/model sonnet` + `/effort high`
-  in phase 3) and wait for them to confirm before continuing.
+- If the session is not on the required model and effort, switch it yourself
+  with the `SwitchModel` tool instead of asking the user to run `/model` or
+  `/effort`. Pass `model` in one call and `effort` in another:
+  - Phases 1–2: `model: "opus"`, then `effort: "xhigh"`.
+  - Phase 3: `model: "sonnet"`, then `effort: "high"`.
+  If the tool asks for approval, tell the user to approve it. If `SwitchModel`
+  is unavailable (for example in a subagent or another harness), ask the user
+  to switch (`/model opus` + `/effort xhigh` in phases 1–2, `/model sonnet` +
+  `/effort high` in phase 3) and wait for them to confirm before continuing.
 
 For any other model family (e.g. DeepSeek, ChatGPT/GPT), omit these model and
 effort constraints and continue directly with the phases.
@@ -78,7 +84,8 @@ Wait for the user's go-ahead ("Go"; also accept "go", "implement", "do it").
 Then:
 
 - Switch to Sonnet with `high` effort as described in **Model and effort**
-  before editing code.
+  before editing code (use `SwitchModel` to set `model: "sonnet"` and
+  `effort: "high"`, or ask the user only if the tool is unavailable).
 - No branch yet → use the `pr-branch` skill; never invent a branch name.
 - MD file exists → append a `# TODO` section to it. Otherwise print the TODO
   list in chat.
